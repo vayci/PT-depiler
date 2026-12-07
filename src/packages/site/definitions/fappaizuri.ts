@@ -207,7 +207,6 @@ export const siteMetadata: ISiteMetadata = {
       ratio: { selector: ["td.prof-lbl:contains('Ratio:') + td"], filters: [{ name: "parseNumber" }] },
       levelName: { selector: ["td.prof-lbl:contains('User Class:') + td"] },
       joinTime: { selector: ["td.prof-lbl:contains('Joined:') + td"], filters: [{ name: "parseTime" }] },
-      bonus: { text: "0" }, // 站点无积分系统
     },
   },
 
@@ -244,14 +243,13 @@ export default class Fappaizuri extends PrivateSite {
 
       flushUserInfo = {
         ...flushUserInfo,
-        ...(this.getFieldsData(userDetailDocument, this.metadata.userInfo?.selectors!, [
+        ...(this.getFieldsData(userDetailDocument, this.metadata.userInfo!.selectors!, [
           "name",
           "uploaded",
           "downloaded",
           "ratio",
           "levelName",
           "joinTime",
-          "bonus",
         ]) as Partial<IUserInfo>),
       };
 
@@ -275,7 +273,7 @@ export default class Fappaizuri extends PrivateSite {
         url: downloadLink,
         responseType: "document",
       });
-      return this.getFieldData(detailDocument, this.metadata.search?.selectors?.link!);
+      return this.getFieldData(detailDocument, this.metadata.search!.selectors!.link!);
     }
 
     return downloadLink;

@@ -14,7 +14,7 @@ import {
 import { useMetadataStore } from "@/options/stores/metadata.ts";
 import { useConfigStore } from "@/options/stores/config.ts";
 import { useRuntimeStore } from "@/options/stores/runtime.ts";
-import { useTableActionColumn } from "@/options/directives/useTableActionColumn.ts";
+import { useTableColumnFit } from "@/options/directives/useTableColumnFit.ts";
 import { formatDate, formatSize, formatTimeAgo } from "@/options/utils.ts";
 import type { ISearchResultTorrent } from "@/shared/types.ts";
 
@@ -63,6 +63,13 @@ const promotionDisplay = computed<"tags" | "factor" | "both" | "none">(() => {
 });
 const showPromoColumn = computed(() => promotionDisplay.value === "factor" || promotionDisplay.value === "both");
 
+/** 种子标题超长时的显示方式（设置页与搜索页显示偏好共用同一配置） */
+const titleDisplayModeOptions = computed(() => [
+  { title: t("SearchEntity.index.titleDisplayModeOptions.end"), value: "end" },
+  { title: t("SearchEntity.index.titleDisplayModeOptions.middle"), value: "middle" },
+  { title: t("SearchEntity.index.titleDisplayModeOptions.scroll"), value: "scroll" },
+]);
+
 const fullTableHeader = computed(
   () =>
     [
@@ -72,9 +79,7 @@ const fullTableHeader = computed(
         key: "title",
         align: "start",
         minWidth: "30rem",
-        ...(configStore.searchEntifyControl.limitTorrentTitleTdWidth || display.smAndDown.value
-          ? { maxWidth: "32vw" }
-          : {}),
+        ...(display.smAndDown.value ? { maxWidth: "32vw" } : {}),
         props: { disabled: true },
       },
       { title: t("SearchEntity.index.table.category"), key: "category", align: "center" },
@@ -105,11 +110,9 @@ const fullTableHeader = computed(
 );
 
 const tableHeader = computed(() => {
-  return useTableActionColumn(
-    fullTableHeader.value.filter(
-      (item) => item?.props?.disabled || configStore.tableBehavior.SearchEntity.columns!.includes(item.key!),
-    ) as DataTableHeader[],
-  );
+  return fullTableHeader.value.filter(
+    (item) => item?.props?.disabled || configStore.tableBehavior.SearchEntity.columns!.includes(item.key!),
+  ) as DataTableHeader[];
 });
 
 /**
@@ -147,17 +150,20 @@ watch(
   () => route.query,
   (newParams, oldParams) => {
     if (newParams.snapshot) {
-      metadataStore.getSearchSnapshotData(newParams.snapshot as string).then((data) => {
-        if (data) {
-          // 在进入 Pinia store 之前对普通对象做一次归一，避免逐条 mutation 触发 sessionStorage 全量写入
-          normalizeSnapshotPromotions(data.searchResult);
-          runtimeStore.search = { ...data, snapshot: newParams.snapshot as string };
-        }
-        // 如果启用了快速站点筛选，则重置一下筛选器，以防止快速站点筛选中无站点数据
-        if (configStore.searchEntity.quickSiteFilter) {
-          buildAdvanceItemPropsFn();
-        }
-      });
+      metadataStore
+        .getSearchSnapshotData(newParams.snapshot as string)
+        .then((data) => {
+          if (data) {
+            // 在进入 Pinia store 之前对普通对象做一次归一，避免逐条 mutation 触发 sessionStorage 全量写入
+            normalizeSnapshotPromotions(data.searchResult);
+            runtimeStore.search = { ...data, snapshot: newParams.snapshot as string };
+          }
+          // 如果启用了快速站点筛选，则重置一下筛选器，以防止快速站点筛选中无站点数据
+          if (configStore.searchEntity.quickSiteFilter) {
+            buildAdvanceItemPropsFn();
+          }
+        })
+        .catch(() => {});
     } else {
       if (
         newParams.flush ||
@@ -171,7 +177,7 @@ watch(
       }
     }
   },
-  { immediate: true, deep: true },
+  { immediate: true },
 );
 
 const isSearchingParsed = ref<boolean>(searchQueue.isPaused);
@@ -205,7 +211,7 @@ function cancelSearchQueue() {
   runtimeStore.search.isSearching = false;
 }
 
-const tableNonBooleanControlKey = ["maxTagCountBeforeGroup", "hiddenTagNames", "promotionDisplay"];
+const tableNonBooleanControlKey = ["maxTagCountBeforeGroup", "hiddenTagNames", "promotionDisplay", "titleDisplayMode"];
 
 // 过滤出表格控制中非布尔类型的键
 const filteredTableBooleanControlKeys = computed(() => {
@@ -314,6 +320,8 @@ function promoCellText(item: ISearchResultTorrent): string {
     .join(" · ");
   return text || "-";
 }
+
+const { tableRef: fitTableRef, fittedHeaders, tableClass: fitTableClass } = useTableColumnFit(tableHeader);
 </script>
 
 <template>
@@ -454,6 +462,17 @@ function promoCellText(item: ISearchResultTorrent): string {
             </v-btn-group>
           </template>
           <v-list>
+            <v-list-item class="mb-1">
+              <v-select
+                v-model="configStore.searchEntifyControl.titleDisplayMode"
+                :items="titleDisplayModeOptions"
+                :label="t('SearchEntity.index.titleDisplayMode')"
+                color="success"
+                density="compact"
+                hide-details
+                @update:model-value="() => configStore.$save()"
+              />
+            </v-list-item>
             <v-list-item v-for="item in filteredTableBooleanControlKeys" :key="item" :value="item">
               <template v-slot:prepend>
                 <v-list-item-action start class="ml-2">
@@ -527,11 +546,13 @@ function promoCellText(item: ISearchResultTorrent): string {
       <QuickFilterNotice :selected-torrents="tableSelectedRaw" />
 
       <v-data-table
+        ref="fitTableRef"
+        :class="fitTableClass"
         id="ptd-search-entity-table"
         v-model="tableSelectedRaw"
         :custom-filter="tableFilterFn"
         :filter-keys="['uniqueId'] /* 对每个item值只检索一次 */"
-        :headers="tableHeader"
+        :headers="fittedHeaders"
         :items="runtimeStore.search.searchResult"
         :items-per-page="configStore.tableBehavior.SearchEntity.itemsPerPage"
         :search="tableFilterRef"
